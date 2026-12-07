@@ -1,5 +1,6 @@
-import { expectTypeOf, test } from "vite-plus/test";
-import type { InferRegExp } from "../src/types.js";
+import { expect, expectTypeOf, test } from "vite-plus/test";
+import type { InferRegExp, TypedMatchArray } from "../src/types.js";
+import { typedRegex } from "../src/index.ts";
 
 test("InferRegExp infers positional, named and non-capturing groups", () => {
   expectTypeOf<
@@ -36,4 +37,44 @@ test("InferRegExp resolves invalid group syntax to never", () => {
   expectTypeOf<InferRegExp<"(?<>a)">>().toEqualTypeOf<never>();
   expectTypeOf<InferRegExp<"(?<a)b)">>().toEqualTypeOf<never>();
   expectTypeOf<InferRegExp<"(?<unclosed">>().toEqualTypeOf<never>();
+});
+
+test("captures inside negative lookarounds are optional", () => {
+  expectTypeOf<InferRegExp<"(?!(a))b">["arr"]>().toEqualTypeOf<[string | undefined]>();
+  expectTypeOf<InferRegExp<"(?<!(a))b">["arr"]>().toEqualTypeOf<[string | undefined]>();
+  expectTypeOf<InferRegExp<"(?!(?<n>a))b">["named"]>().toEqualTypeOf<{
+    n: string | undefined;
+  }>();
+  // Positive lookaround captures do participate.
+  expectTypeOf<InferRegExp<"(?=(a))a">["arr"]>().toEqualTypeOf<[string]>();
+
+  const rx = typedRegex("(?!(a))b");
+  expect(rx.exec("b")?.[1]).toBeUndefined();
+});
+
+test("a {0} quantifier makes the group optional", () => {
+  expectTypeOf<InferRegExp<"(a){0}">["arr"]>().toEqualTypeOf<[string | undefined]>();
+  expectTypeOf<InferRegExp<"(a){0,}">["arr"]>().toEqualTypeOf<[string | undefined]>();
+  expectTypeOf<InferRegExp<"(a){1}">["arr"]>().toEqualTypeOf<[string]>();
+});
+
+test("unknown group syntax resolves to never", () => {
+  expectTypeOf<InferRegExp<"(?i:a)">>().toEqualTypeOf<never>();
+  expectTypeOf<InferRegExp<"(?<n>a)(?i:b)">>().toEqualTypeOf<never>();
+  expectTypeOf<TypedMatchArray<"(?i:a)">>().toEqualTypeOf<never>();
+});
+
+test("groups is undefined when the pattern has no named groups", () => {
+  expectTypeOf<TypedMatchArray<"(a)">["groups"]>().toEqualTypeOf<undefined>();
+  expectTypeOf<TypedMatchArray<"(?<n>a)">["groups"]>().toEqualTypeOf<{ n: string }>();
+
+  expect(typedRegex("(a)").exec("a")?.groups).toBeUndefined();
+});
+
+test("index and input are available on the match", () => {
+  const match = typedRegex("(b)").exec("abc");
+  expectTypeOf(match?.index).toEqualTypeOf<number | undefined>();
+  expectTypeOf(match?.input).toEqualTypeOf<string | undefined>();
+  expect(match?.index).toBe(1);
+  expect(match?.input).toBe("abc");
 });
